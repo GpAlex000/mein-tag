@@ -19,7 +19,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(84px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
-main{max-width:760px;margin:0 auto;padding:0 14px}
+main{max-width:760px;margin:0 auto;padding:0 14px;min-height:calc(100vh + 1px)}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;text-align:start}
 h2{font-size:19px;margin:0 0 10px;font-weight:800;display:flex;align-items:center;gap:8px}
 h2 small{margin-left:auto;font-weight:500;font-size:14px;color:var(--mut)}
 section.card{background:var(--pan);border:1px solid var(--line);border-radius:18px;padding:16px;margin:0 0 12px}
