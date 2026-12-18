@@ -37,6 +37,8 @@ input{-webkit-user-select:text;user-select:text}
 #alarmBtn{margin-top:5cqh;display:flex;align-items:center;gap:10px;padding:8px 20px;border-radius:99px;border:1px solid color-mix(in srgb,var(--a) 35%,#000);font-size:clamp(15px,5.5cqh,22px);min-height:44px}
 #alarmBtn svg{width:1.2em;height:1.2em}
 #alarmBtn.off{opacity:.55}
+#alarmBtn small{font-size:.72em;opacity:.7;font-weight:300}
+#hap{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
 #alarmBtn.set{background:var(--a);color:#000;border-color:var(--a);opacity:1;font-weight:500}
 #batt{display:none;align-items:center;gap:10px;margin-top:3cqh;font-size:clamp(13px,4.5cqh,18px);font-variant-numeric:tabular-nums}
 #batt.on{display:flex}
@@ -215,7 +217,8 @@ input[type=range]{width:100%;accent-color:var(--a);height:40px}
       <a class="pill" id="alNew" href="#">Wecker stellen</a>
       <a class="pill ghost" id="alRefresh" href="shortcuts://run-shortcut?name=Nachtuhr">Aktualisieren</a>
     </div>
-    <p class="note faint" style="margin-top:12px">Schalter und „Wecker stellen“ ändern über deinen Kurzbefehl „Nachtuhr“ die echten Wecker der Uhr-App. Danach geht die Ladeuhr mit der neuen Liste wieder auf.</p>
+    <p class="note faint" style="margin-top:12px">Schalter und „Wecker stellen“ ändern über deinen Kurzbefehl „Nachtuhr“ die echten Wecker der Uhr-App. Danach geht die Nachtuhr mit der neuen Liste wieder auf.</p>
+    <p class="note faint" id="alRaw" style="margin-top:6px;-webkit-user-select:all;user-select:all"></p>
   </div>
 </div>
 
@@ -236,6 +239,7 @@ input[type=range]{width:100%;accent-color:var(--a);height:40px}
   </div>
 </div>
 <div id="toast"></div>
+<label id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 <div id="splash" aria-hidden="true"><div id="bigCell"><b id="bigFill"></b></div><div id="bigPct"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span id="bigNum">0</span>&thinsp;%</div></div>
 <div id="dimmer"></div>
 </div>
@@ -248,7 +252,10 @@ const store={get(k,d){try{const v=localStorage.getItem('nachtuhr.'+k);return v?J
 const pad=n=>String(n).padStart(2,'0');
 const fmt=ms=>{ms=Math.max(0,ms|0);const s=Math.floor(ms/1000);const h=Math.floor(s/3600);return (h?h+':'+pad(Math.floor(s/60)%60):Math.floor(s/60))+':'+pad(s%60)};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let toastT;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),2200)}
+let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),ms)}
+/* haptic tap: iOS Safari has no vibrate(), but toggling a native switch gives a tick */
+function haptic(){try{if(navigator.vibrate&&navigator.vibrate(12))return;$('hap').click()}catch{}}
+document.addEventListener('click',e=>{if(e.target.closest('button,a,.sw'))haptic()},true);
 
 /* ---------- settings ---------- */
 const COLORS=[['Rot','#ff3b30'],['Orange','#ff9f0a'],['Gelb','#ffd60a'],['Grün','#32d74b'],['Türkis','#64d2ff'],['Blau','#3d8bff'],['Lila','#bf5af2'],['Weiß','#e8e8ea']];
@@ -305,7 +312,7 @@ function tick(){const d=new Date();$('time').textContent=pad(d.getHours())+':'+p
 setInterval(tick,1000);
 
 /* ---------- data from the "Ladeuhr" Shortcut, in the link: #b-57-w-0630-1-0715-0 ---------- */
-let alarms=null,stamp=null,batt=null;
+let alarms=null,stamp=null,batt=null,raw='';
 function readHash(raw=location.hash.slice(1)){let h;try{h=decodeURIComponent(raw)}catch{h=raw}h=h.trim();if(!/^(b|w)(-|$)/i.test(h))return false;
   const t=h.split('-'),list=[];let mode='';
   for(let i=0;i<t.length;i++){const k=t[i].toLowerCase();
@@ -313,25 +320,34 @@ function readHash(raw=location.hash.slice(1)){let h;try{h=decodeURIComponent(raw
     if(k==='w'){mode='w';continue}
     if(mode==='w'&&t[i]){const tm=t[i].replace(/\D/g,'').padStart(4,'0');const on=/^(1|ja|true|yes|an|ein|wahr)$/i.test(t[i+1]||'');i++;
       if(tm.length===4)list.push({time:tm.slice(0,2)+':'+tm.slice(2),on})}}
-  if(mode==='w')alarms=list;stamp=Date.now();store.set('alarms',{alarms,stamp,batt});return true}
+  if(mode==='w')alarms=list;stamp=Date.now();raw=h;store.set('alarms',{alarms,stamp,batt,raw});return true}
 const fresh=readHash();
-if(!fresh){const s=store.get('alarms',null);if(s){alarms=s.alarms;stamp=s.stamp}}
-addEventListener('hashchange',()=>{if(readHash()){renderAlarms();renderBatt(true);toast('Wecker aktualisiert')}});
+if(!fresh){const s=store.get('alarms',null);if(s){alarms=s.alarms;stamp=s.stamp;raw=s.raw||''}}
+addEventListener('hashchange',()=>{if(readHash()){renderAlarms();renderBatt(true);if(!confirmPending())toast('Wecker aktualisiert')}});
 const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 function nextAlarm(){if(!alarms)return null;const now=new Date(),n=now.getHours()*60+now.getMinutes();let best=null;
   for(const a of alarms.filter(a=>a.on)){let diff=(mins(a.time)-n+1440)%1440;if(diff===0)diff=1440;if(!best||diff<best.diff)best={a,diff}}return best}
 function renderAlarmBtn(){const b=nextAlarm(),btn=$('alarmBtn');btn.classList.toggle('off',false);btn.classList.toggle('set',!b);
-  $('alarmTxt').textContent=b?`Wecker ${b.a.time} · in ${Math.floor(b.diff/60)} h ${b.diff%60} min`:'Wecker stellen'}
+  if(!b){$('alarmTxt').textContent='Wecker stellen';return}
+  const on=[...new Set(alarms.filter(a=>a.on).map(a=>a.time))].sort((x,y)=>mins(x)-mins(y)),shown=on.slice(0,4).join(' · ')+(on.length>4?' +'+(on.length-4):'');
+  $('alarmTxt').innerHTML=`${on.length>1?'Wecker':'Wecker'} ${esc(shown)} <small>· nächster in ${Math.floor(b.diff/60)} h ${b.diff%60} min</small>`}
+/* did the change the user just asked for arrive? */
+function confirmPending(){const pd=store.get('pending',null);store.set('pending',null);if(!pd||Date.now()-pd.at>180000||!alarms)return false;
+  const hit=alarms.find(a=>a.time===pd.time);
+  if(pd.want){if(hit&&hit.on)toast('✓ Wecker '+pd.time+' ist an',4000);else toast('⚠️ Wecker '+pd.time+' ist nicht als aktiv angekommen',6000)}
+  else{if(!hit||!hit.on)toast('✓ Wecker '+pd.time+' ist aus',4000);else toast('⚠️ Wecker '+pd.time+' ist noch an',6000)}
+  if(!(pd.want?hit&&hit.on:!hit||!hit.on))open('alarms');return true}
 const sc=t=>'shortcuts://run-shortcut?name=Nachtuhr&input=text&text='+encodeURIComponent(t);
 function renderAlarms(){
+  $('alRaw').textContent=raw?'Empfangen: '+raw:'';
   $('alStamp').textContent=stamp&&alarms?'· Stand '+new Date(stamp).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'';
   if(!alarms){$('alList').innerHTML='<p class="soft">Die Wecker der Uhr-App kommen über den Kurzbefehl „Nachtuhr“. Sobald er eingerichtet ist, stehen sie hier – und „Wecker stellen“ legt einen echten Wecker an.</p>';renderAlarmBtn();return}
   const list=[...alarms].sort((x,y)=>mins(x.time)-mins(y.time));
   $('alList').innerHTML=list.length?list.map(a=>`<div class="al${a.on?'':' off'}"><span class="t">${esc(a.time)}</span><a class="sw" role="switch" aria-checked="${a.on}" href="${sc(a.time)}" aria-label="Wecker ${esc(a.time)} ${a.on?'ausschalten':'einschalten'}"></a></div>`).join(''):'<p class="soft">Kein Wecker in der Uhr-App – stell unten einen.</p>';
   renderAlarmBtn()}
-$('alList').addEventListener('click',e=>{const s=e.target.closest('.sw');if(s){s.setAttribute('aria-checked',s.getAttribute('aria-checked')!=='true');toast('Öffne Kurzbefehl …')}});
+$('alList').addEventListener('click',e=>{const s=e.target.closest('.sw');if(s){const want=s.getAttribute('aria-checked')!=='true';s.setAttribute('aria-checked',want);store.set('pending',{time:s.closest('.al').querySelector('.t').textContent,want,at:Date.now()});toast('Öffne Kurzbefehl …')}});
 const syncNew=()=>$('alNew').href=sc('neu'+$('alTime').value);$('alTime').addEventListener('input',syncNew);syncNew();
-$('alNew').addEventListener('click',()=>toast('Stelle Wecker '+$('alTime').value+' …'));
+$('alNew').addEventListener('click',()=>{store.set('pending',{time:$('alTime').value,want:true,at:Date.now()});toast('Stelle Wecker '+$('alTime').value+' …')});
 $('alRefresh').addEventListener('click',()=>toast('Öffne Kurzbefehl …'));
 
 /* ---------- home-screen app: the Shortcut leaves its data on the clipboard ---------- */
@@ -339,7 +355,7 @@ const STANDALONE=navigator.standalone===true||matchMedia('(display-mode: standal
 let clipDone=false;
 async function readClip(){if(!STANDALONE||clipDone||!navigator.clipboard?.readText)return;clipDone=true;
   try{const t=(await navigator.clipboard.readText()||'').trim(),m=t.match(/(?:^|#)((?:b|w)-[\w:.-]*)/i);
-    if(m&&readHash(m[1])){renderAlarms();splash();toast('Wecker & Akku geladen');navigator.clipboard.writeText('').catch(()=>{})}}catch{}}
+    if(m&&readHash(m[1])){renderAlarms();splash();if(!confirmPending())toast('Wecker & Akku geladen');navigator.clipboard.writeText('').catch(()=>{})}}catch{}}
 addEventListener('pointerdown',readClip,{capture:true});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')clipDone=false});
 
@@ -434,7 +450,7 @@ $('pcOn').addEventListener('click',()=>toast('PC wird eingeschaltet …'));
 /* ---------- AI: the "Nachtuhr KI" Shortcut starts Claude's voice chat ---------- */
 $('orb').addEventListener('click',()=>{$('aiState').textContent='Starte Sprachchat …';setTimeout(()=>$('aiState').textContent='Antippen und losreden',4000)});
 
-applyTheme();tick();renderAlarms();renderMedia();
+applyTheme();tick();renderAlarms();renderMedia();if(fresh)setTimeout(confirmPending,batt!=null?3200:300);
 }
 </script>
 </body>
