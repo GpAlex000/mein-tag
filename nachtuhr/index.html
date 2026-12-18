@@ -153,6 +153,7 @@ input[type=range]{width:100%;accent-color:var(--a);height:40px}
 #toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-80px);background:color-mix(in srgb,var(--a) 20%,#000);color:var(--a);padding:8px 16px;border-radius:99px;font-size:14px;transition:transform .3s;z-index:8;white-space:nowrap}
 #toast.on{transform:translate(-50%,0)}
 #wake{display:none}
+body.sleep #app>*:not(#dimmer){visibility:hidden}
 @media (prefers-reduced-motion:reduce){#track{transition:none}#ai #orb,#eq i{animation:none!important}}
 </style>
 </head>
@@ -229,6 +230,8 @@ input[type=range]{width:100%;accent-color:var(--a);height:40px}
     <label class="r">Helligkeit<input type="range" id="dim" min="15" max="100" value="100"></label>
     <div class="soft" style="font-size:14px;margin-top:10px">Drehung, wenn die Ausrichtungssperre an ist</div>
     <div class="seg" id="rot"><button data-r="r90">Ladekabel rechts</button><button data-r="r-90">Ladekabel links</button><button data-r="auto">Nicht drehen</button></div>
+    <div class="soft" style="font-size:14px;margin-top:14px">Bildschirm aus nach</div>
+    <div class="seg" id="offT"><button data-m="5">5 min</button><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="60">1 h</button><button data-m="0">Nie</button></div>
     <h2 class="mt" style="font-size:18px">Spotify</h2>
     <div id="spot">
       <label class="r soft">Client-ID deiner Spotify-App<input id="spId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="z. B. 1a2b3c…"></label>
@@ -259,12 +262,13 @@ document.addEventListener('click',e=>{if(e.target.closest('button,a,.sw'))haptic
 
 /* ---------- settings ---------- */
 const COLORS=[['Rot','#ff3b30'],['Orange','#ff9f0a'],['Gelb','#ffd60a'],['Grün','#32d74b'],['Türkis','#64d2ff'],['Blau','#3d8bff'],['Lila','#bf5af2'],['Weiß','#e8e8ea']];
-let theme=Object.assign({a:'#ff3b30',dim:100,rot:'r90'},store.get('theme',{}));
+let theme=Object.assign({a:'#ff3b30',dim:100,rot:'r90',off:15},store.get('theme',{}));
 function applyTheme(){const r=document.documentElement.style;r.setProperty('--a',theme.a);r.setProperty('--dim',theme.dim/100);$('dim').value=theme.dim;
   $('swatches').innerHTML=COLORS.map(([n,c])=>`<button style="background:${c}" data-c="${c}" aria-label="${n}" aria-pressed="${c===theme.a}"></button>`).join('');
-  [...$('rot').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===theme.rot));store.set('theme',theme);layout()}
+  [...$('rot').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===theme.rot));[...$('offT').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.m===theme.off));store.set('theme',theme);layout()}
 $('swatches').addEventListener('click',e=>{const c=e.target.dataset.c;if(c){theme.a=c;applyTheme()}});
 $('dim').addEventListener('input',e=>{theme.dim=+e.target.value;applyTheme()});
+$('offT').addEventListener('click',e=>{const m=e.target.dataset.m;if(m!=null){theme.off=+m;applyTheme();lastTouch=Date.now()}});
 $('rot').addEventListener('click',e=>{const r=e.target.dataset.r;if(r){theme.rot=r;applyTheme()}});
 
 /* ---------- always landscape ---------- */
@@ -295,14 +299,20 @@ $('gear').onclick=()=>open('theme');
 $('alarmBtn').onclick=()=>{renderAlarms();open('alarms')};
 
 /* ---------- keep screen on ---------- */
-let lock=null,awake=false;
-async function keepAwake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}
+let lock=null,awake=false,sleeping=false,lastTouch=Date.now();
+async function keepAwake(){if(sleeping)wakeUp();try{lock=await navigator.wakeLock?.request('screen')}catch{}
   try{await $('wake').play();awake=true}catch{}
   if(awake||lock){$('awake').style.display='none'}}
 addEventListener('pointerdown',()=>{if(!awake)keepAwake()},{capture:true});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){awake=false;keepAwake()}});
 keepAwake();
 $('awake').onclick=()=>keepAwake();
+/* after the chosen time without a touch: let go of the screen, go black, and iOS Auto-Lock switches the display off */
+function sleep(){sleeping=true;awake=false;try{lock?.release()}catch{}lock=null;try{$('wake').pause()}catch{}document.body.classList.add('sleep')}
+function wakeUp(){sleeping=false;lastTouch=Date.now();document.body.classList.remove('sleep')}
+addEventListener('pointerdown',()=>{lastTouch=Date.now()},{capture:true});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lastTouch=Date.now()});
+setInterval(()=>{if(!sleeping&&theme.off&&Date.now()-lastTouch>theme.off*60000)sleep()},10000);
 
 /* ---------- clock ---------- */
 const dateFmt=new Intl.DateTimeFormat('de-DE',{weekday:'long',day:'numeric',month:'long'});
